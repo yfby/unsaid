@@ -13,6 +13,9 @@ const MAX_BODY_BYTES = 32 * 1024;
 const USER_KEY_HEADER = 'x-user-gemini-key';
 const MAX_USER_KEY_LENGTH = 200;
 
+// One limiter per process. Recreating it per request silently disabled rate limits.
+const defaultRateLimiter = rateLimiterFromEnv();
+
 export type RewriteOptions = { apiKey?: string };
 
 export type RewriteHandlerDeps = {
@@ -158,7 +161,7 @@ export async function handleRewrite(
     );
   }
 
-  const limiter = deps.rateLimiter ?? rateLimiterFromEnv();
+  const limiter = deps.rateLimiter ?? defaultRateLimiter;
   const limit = limiter.check(clientKey(request));
   if (!limit.allowed) {
     return errorJson(
