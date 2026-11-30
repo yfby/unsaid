@@ -20,7 +20,7 @@ The React Native app never calls an LLM directly. It sends one JSON request to a
 
 ## Requirements
 
-- Node 22+ and pnpm (required by `@google/genai` 3.x)
+- Node 26 Active LTS (see `.nvmrc`) and pnpm 12 (`@google/genai` 3.x requires Node 22+)
 - Expo SDK 58 (this repo pins `expo ~58.1.0`)
 - A Google Gemini API key on the server, or a user-supplied key in the mobile app
 
@@ -46,7 +46,7 @@ Fill in `.env` with your server-side Gemini key. The app reads `EXPO_PUBLIC_*` v
 | `UNSAID_RATE_LIMIT_WINDOW_MS` | no | Window length in ms, default `600000` (10 minutes) |
 | `UNSAID_ALLOWED_ORIGIN` | no | Comma-separated CORS origins, default `*` |
 | `PORT` | no | Local Express dev server port, default `3000` |
-| `EXPO_PUBLIC_API_BASE_URL` | no | Proxy base URL, default `http://localhost:3000` |
+| `EXPO_PUBLIC_API_BASE_URL` | no | Public proxy base URL; when set, it overrides the automatic dev/production fallback described below |
 
 Never put a Gemini key in an `EXPO_PUBLIC_` variable.
 
@@ -86,7 +86,13 @@ pnpm start
 
 Then open iOS/Android with Expo Go or a development build, or press `w` for web.
 
-`EXPO_PUBLIC_API_BASE_URL=http://localhost:3000` works for the simulator and web. On a physical device, `localhost` points at the phone, so set it to your computer's LAN address, for example:
+`EXPO_PUBLIC_API_BASE_URL` is optional. When set, it always wins. When it is not set, the app resolves the proxy automatically:
+
+- iOS/Android dev builds use the dev server's LAN host on port `3000`, so a physical phone works without extra setup.
+- Simulators fall back to `http://localhost:3000`.
+- Expo web dev uses the browser host on port `3000`; a deployed web build calls its own origin.
+
+Packaged native apps do not have a dev server host, so set `EXPO_PUBLIC_API_BASE_URL` to the deployed proxy URL before building them. If your proxy runs somewhere non-standard in development, set it explicitly too, for example:
 
 ```text
 EXPO_PUBLIC_API_BASE_URL=http://192.168.1.10:3000
@@ -96,7 +102,7 @@ Restart Expo after changing env values.
 
 ## Deploy the proxy
 
-`api/rewrite.ts` is a Vercel function using the Web `Request`/`Response` API. Deploy the repository to Vercel and set the same server variables (except `PORT`) in the project's Environment Variables. Then set `EXPO_PUBLIC_API_BASE_URL` to the deployment URL before building the app.
+`api/rewrite.ts` is a Vercel function using the Web `Request`/`Response` API. Deploy the repository to Vercel and set the same server variables (except `PORT`) in the project's Environment Variables. Set `EXPO_PUBLIC_API_BASE_URL` to the deployment URL before building native apps; it is optional when the web app is hosted on the same origin as the function.
 
 The rate limiter is in-memory, which suits local use and a single instance. For multiple serverless instances, replace `server/lib/rate-limit.ts` with a shared store (for example Upstash Redis).
 
@@ -133,7 +139,7 @@ Errors:
 - `502 GENERATION_FAILED` — the whole model chain failed
 - `405 METHOD_NOT_ALLOWED`, `413 PAYLOAD_TOO_LARGE`, `400 INVALID_JSON`
 
-Error responses contain friendly text and never include provider details, keys, or message content.
+Error responses contain friendly text and never include provider details, keys, or message content. The app distinguishes validation errors, rate limits (including `Retry-After`), oversized requests, rejected BYOK keys, generation failures, timeouts, and network failures instead of showing one generic connection error.
 
 ## Privacy
 
@@ -154,4 +160,5 @@ pnpm server         # Express proxy at http://localhost:3000/api/rewrite
 pnpm test           # Vitest unit + integration tests
 pnpm typecheck      # tsc --noEmit
 pnpm lint           # Expo lint
+npx expo-doctor     # dependency/config diagnostics
 ```
