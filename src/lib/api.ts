@@ -1,6 +1,7 @@
 import Storage from 'expo-sqlite/kv-store';
 
 import type { FieldErrors, RewriteInput } from '../../shared/validation';
+import { getGeminiApiKey } from './user-key';
 
 const DEFAULT_BASE_URL = 'http://localhost:3000';
 const DEVICE_ID_KEY = 'unsaid.deviceId';
@@ -90,7 +91,10 @@ function readError(response: Response, payload: unknown): ApiError {
  * kept between calls; each press is an independent request.
  */
 export async function requestRewrite(input: RewriteInput): Promise<string> {
-  const deviceId = await getDeviceId().catch(() => undefined);
+  const [deviceId, userKey] = await Promise.all([
+    getDeviceId().catch(() => undefined),
+    getGeminiApiKey().catch(() => undefined),
+  ]);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
@@ -100,6 +104,7 @@ export async function requestRewrite(input: RewriteInput): Promise<string> {
       headers: {
         'Content-Type': 'application/json',
         ...(deviceId ? { 'X-Device-Id': deviceId } : {}),
+        ...(userKey ? { 'X-User-Gemini-Key': userKey } : {}),
       },
       body: JSON.stringify(input),
       signal: controller.signal,

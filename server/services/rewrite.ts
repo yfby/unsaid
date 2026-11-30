@@ -28,6 +28,8 @@ const defaultGenerateObject: GenerateObjectFn = async (options) => {
 export type RewriteDeps = {
   /** Injected in tests; defaults to UNSAID_MODEL + UNSAID_FALLBACK_MODELS. */
   models?: readonly ModelEntry[];
+  /** Per-request user key (BYOK); replaces the server key when supplied. */
+  apiKey?: string;
   generateObject?: GenerateObjectFn;
   timeoutMs?: number;
   onRetry?: FallbackOptions['onRetry'];
@@ -50,7 +52,7 @@ export async function generateRewrite(
   input: RewriteInput,
   deps: RewriteDeps = {},
 ): Promise<string> {
-  const models = deps.models ?? resolveModelChain();
+  const models = deps.models ?? resolveModelChain(process.env, deps.apiKey);
   const generate = deps.generateObject ?? defaultGenerateObject;
   const timeoutMs = deps.timeoutMs ?? configuredTimeoutMs();
   const prompt = buildRewritePrompt(input);

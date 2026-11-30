@@ -1,9 +1,8 @@
 import type { LanguageModel } from 'ai';
-import { anthropic } from '@ai-sdk/anthropic';
-import { google } from '@ai-sdk/google';
+import { createGoogleGenerativeAI, google } from '@ai-sdk/google';
 
-export const DEFAULT_MODEL = 'google:gemini-2.5-flash';
-export const DEFAULT_FALLBACK_MODELS = 'anthropic:claude-haiku-4-5';
+export const DEFAULT_MODEL = 'google:gemini-3.5-flash';
+export const DEFAULT_FALLBACK_MODELS = 'google:gemini-3.8-flash';
 
 export type ModelEntry = {
   /** Value from the environment, used only for internal attempt tracking. */
@@ -15,9 +14,8 @@ export class ModelConfigError extends Error {
   readonly name = 'ModelConfigError';
 }
 
-type ProviderName = 'google' | 'anthropic';
-
-function parseSpec(spec: string): { provider: ProviderName; id: string } {
+/** Only Google Gemini models are supported. */
+function parseSpec(spec: string): { id: string } {
   const value = spec.trim();
   if (!value || !/^[a-zA-Z0-9._:-]{1,100}$/.test(value)) {
     throw new ModelConfigError('A configured model name is invalid.');
@@ -30,32 +28,40 @@ function parseSpec(spec: string): { provider: ProviderName; id: string } {
   if (!id) {
     throw new ModelConfigError('A configured model name is invalid.');
   }
-
-  if (prefix === 'google' || (!prefix && id.startsWith('gemini-'))) {
-    return { provider: 'google', id };
+  if (prefix && prefix !== 'google') {
+    throw new ModelConfigError('A configured model provider is not supported.');
   }
-  if (prefix === 'anthropic' || (!prefix && id.startsWith('claude-'))) {
-    return { provider: 'anthropic', id };
+  if (!prefix && !id.startsWith('gemini-')) {
+    throw new ModelConfigError('A configured model provider is not supported.');
   }
 
-  throw new ModelConfigError('A configured model provider is not supported.');
+  return { id };
 }
 
-export function createModel(spec: string): ModelEntry['model'] {
-  const { provider, id } = parseSpec(spec);
-  return provider === 'google' ? google(id) : anthropic(id);
+/** `apiKey` is an optional per-request key supplied by the user (BYOK). */
+export function createModel(spec: string, apiKey?: string): ModelEntry['model'] {
+  const { id } = parseSpec(spec);
+  const provider = apiKey ? createGoogleGenerativeAI({ apiKey }) : google;
+  return provider(id);
 }
 
-export function hasCredentialsFor(spec: string, env: NodeJS.ProcessEnv = process.env): boolean {
-  const { provider } = parseSpec(spec);
-  return provider === 'google'
-    ? Boolean(env.GOOGLE_GENERATIVE_AI_API_KEY)
-    : Boolean(env.ANTHROPIC_API_KEY);
+export function hasCredentialsFor(
+  spec: string,
+  env: NodeJS.ProcessEnv = process.env,
+  apiKey?: string,
+): boolean {
+  parseSpec(spec);
+  return Boolean(apiKey?.trim() || env.GOOGLE_GENERATIVE_AI_API_KEY?.trim());
 }
 
-/** Skips models whose provider key is not configured; throws if none remain. */
-export function resolveAvailableModelChain(env: NodeJS.ProcessEnv = process.env): ModelEntry[] {
-  const available = resolveModelChain(env).filter((entry) => hasCredentialsFor(entry.spec, env));
+/** Skips models whose key is not configured; throws if none remain. */
+export function resolveAvailableModelChain(
+  env: NodeJS.ProcessEnv = process.env,
+  apiKey?: string,
+): ModelEntry[] {
+  const available = resolveModelChain(env, apiKey).filter((entry) =>
+    hasCredentialsFor(entry.spec, env, apiKey),
+  );
   if (available.length === 0) {
     throw new ModelConfigError('The rewriting service is not configured. Please try again later.');
   }
@@ -64,10 +70,13 @@ export function resolveAvailableModelChain(env: NodeJS.ProcessEnv = process.env)
 
 /**
  * The primary model followed by each fallback, de-duplicated and in order.
- * Missing API keys are detected by the AI SDK at call time and surfaced as a
- * friendly server error; they are never logged or returned to the client.
+ * Both defaults use the same Google key. A user-supplied key, when present,
+ * replaces the server key for the whole chain.
  */
-export function resolveModelChain(env: NodeJS.ProcessEnv = process.env): ModelEntry[] {
+export function resolveModelChain(
+  env: NodeJS.ProcessEnv = process.env,
+  apiKey?: string,
+): ModelEntry[] {
   const primary = (env.UNSAID_MODEL ?? DEFAULT_MODEL).trim() || DEFAULT_MODEL;
   const configuredFallbacks = env.UNSAID_FALLBACK_MODELS ?? DEFAULT_FALLBACK_MODELS;
   const fallbacks = configuredFallbacks
@@ -77,5 +86,5 @@ export function resolveModelChain(env: NodeJS.ProcessEnv = process.env): ModelEn
 
   const specs = [primary, ...fallbacks].filter((spec, index, all) => all.indexOf(spec) === index);
 
-  return specs.map((spec) => ({ spec, model: createModel(spec) }));
+  return specs.map((spec) => ({ spec, model: createModel(spec, apiKey) }));
 }

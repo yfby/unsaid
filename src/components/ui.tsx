@@ -8,6 +8,7 @@ import {
   TextInput,
   View,
   type StyleProp,
+  type TextInputProps,
   type ViewStyle,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -167,6 +168,10 @@ type TextFieldProps = {
   minHeight?: number;
   optional?: boolean;
   autoFocus?: boolean;
+  secureTextEntry?: boolean;
+  multiline?: boolean;
+  autoCapitalize?: TextInputProps['autoCapitalize'];
+  autoCorrect?: boolean;
 };
 
 export function TextField({
@@ -179,6 +184,10 @@ export function TextField({
   minHeight = 96,
   optional = false,
   autoFocus = false,
+  secureTextEntry = false,
+  multiline = true,
+  autoCapitalize = 'sentences',
+  autoCorrect = true,
 }: TextFieldProps) {
   const theme = useTheme();
 
@@ -197,7 +206,10 @@ export function TextField({
         onChangeText={onChangeText}
         placeholder={placeholder}
         placeholderTextColor={theme.textSecondary}
-        multiline
+        multiline={multiline}
+        secureTextEntry={secureTextEntry}
+        autoCapitalize={autoCapitalize}
+        autoCorrect={autoCorrect}
         autoFocus={autoFocus}
         maxLength={maxLength}
         scrollEnabled={false}
@@ -208,7 +220,7 @@ export function TextField({
             backgroundColor: theme.backgroundElement,
             borderColor: error ? theme.danger : theme.border,
             color: theme.text,
-            minHeight,
+            minHeight: multiline ? minHeight : 52,
           },
         ]}
       />

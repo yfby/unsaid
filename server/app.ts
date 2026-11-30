@@ -5,10 +5,14 @@ import { resolveAvailableModelChain } from './services/models';
 import { generateRewrite as generateRewriteWithDefaults } from './services/rewrite';
 
 const MAX_BODY_BYTES = 32 * 1024;
+const USER_KEY_HEADER = 'x-user-gemini-key';
+const MAX_USER_KEY_LENGTH = 200;
+
+export type RewriteOptions = { apiKey?: string };
 
 export type RewriteHandlerDeps = {
   /** Injectable for tests; production uses the configured model chain. */
-  generateRewrite?: (input: RewriteInput) => Promise<string>;
+  generateRewrite?: (input: RewriteInput, options: RewriteOptions) => Promise<string>;
   rateLimiter?: RateLimiter;
   allowedOrigin?: string;
 };
@@ -59,8 +63,18 @@ function clientKey(request: Request): string {
   return realIp ? `ip:${realIp}` : 'ip:unknown';
 }
 
-function defaultGenerateRewrite(input: RewriteInput): Promise<string> {
-  return generateRewriteWithDefaults(input, { models: resolveAvailableModelChain() });
+/** Accepts a user-supplied Gemini key without ever logging it. */
+function readUserApiKey(request: Request): string | undefined {
+  const raw = request.headers.get(USER_KEY_HEADER)?.trim();
+  if (!raw || raw.length > MAX_USER_KEY_LENGTH || /\s/.test(raw)) return undefined;
+  return raw;
+}
+
+function defaultGenerateRewrite(input: RewriteInput, options: RewriteOptions = {}): Promise<string> {
+  return generateRewriteWithDefaults(input, {
+    models: resolveAvailableModelChain(process.env, options.apiKey),
+    apiKey: options.apiKey,
+  });
 }
 
 /**
@@ -80,7 +94,8 @@ export async function handleRewrite(
       headers: {
         ...cors,
         'Access-Control-Allow-Methods': 'POST, OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type, X-Device-Id, X-Unsaid-Device-Id',
+        'Access-Control-Allow-Headers':
+          'Content-Type, X-Device-Id, X-Unsaid-Device-Id, X-User-Gemini-Key',
         'Access-Control-Max-Age': '600',
       },
     });
@@ -136,9 +151,11 @@ export async function handleRewrite(
     );
   }
 
+  const userApiKey = readUserApiKey(request);
+
   try {
     const generate = deps.generateRewrite ?? defaultGenerateRewrite;
-    const message = await generate(validation.data);
+    const message = await generate(validation.data, { apiKey: userApiKey });
 
     return new Response(JSON.stringify({ message }), {
       status: 200,
@@ -149,19 +166,18 @@ export async function handleRewrite(
       },
     });
   } catch (error: unknown) {
-    // Log classification only. Never log the prompt, the message, or error text.
+    // Log classification only. Never log the prompt, the message, or any key.
     const status = APICallError.isInstance(error) ? error.statusCode : undefined;
     console.error('[unsaid] rewrite failed', {
       name: error instanceof Error ? error.name : 'UnknownError',
       status,
     });
 
-    return errorJson(
-      502,
-      'GENERATION_FAILED',
-      'We could not write your message right now. Please try again.',
-      {},
-      cors,
-    );
+    const keyRejected = Boolean(userApiKey && (status === 401 || status === 403));
+    const message = keyRejected
+      ? 'Your Gemini key was not accepted. Check it in Settings and try again.'
+      : 'We could not write your message right now. Please try again.';
+
+    return errorJson(502, 'GENERATION_FAILED', message, {}, cors);
   }
 }

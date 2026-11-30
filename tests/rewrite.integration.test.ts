@@ -52,6 +52,32 @@ describe('POST /api/rewrite (mocked model)', () => {
     expect(options?.system).toContain('ONE message the person can send as-is');
   });
 
+  it('passes a user-supplied Gemini key through to generation', async () => {
+    const generateRewrite = vi.fn(async (_input: unknown, options: { apiKey?: string }) => {
+      expect(options.apiKey).toBe('user-gemini-key');
+      return 'You can do this.';
+    });
+
+    const response = await handleRewrite(
+      new Request('http://localhost/api/rewrite', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Device-Id': 'test-device-byok',
+          'X-User-Gemini-Key': 'user-gemini-key',
+        },
+        body: JSON.stringify(validBody),
+      }),
+      {
+        generateRewrite,
+        rateLimiter: createInMemoryRateLimiter({ max: 10, windowMs: 60_000 }),
+      },
+    );
+
+    expect(response.status).toBe(200);
+    expect(generateRewrite).toHaveBeenCalledTimes(1);
+  });
+
   it('returns friendly inline errors for invalid input without calling the model', async () => {
     const generateObject = vi.fn<GenerateObjectFn>();
 

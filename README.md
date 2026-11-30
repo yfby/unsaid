@@ -2,14 +2,14 @@
 
 A small mobile app that turns a difficult draft (or just an intent) into **one** message you can send as-is. No chatbot, no threads, no follow-up questions, no alternatives — one request, one response.
 
-The React Native app never calls an LLM. It sends one JSON request to a thin server proxy that uses the Vercel AI SDK with a single-field Zod schema (`{ message: string }`).
+The React Native app never calls an LLM directly. It sends one JSON request to a thin server proxy that uses the Vercel AI SDK with a single-field Zod schema (`{ message: string }`).
 
 ## What's where
 
 | Path | Purpose |
 | --- | --- |
 | `src/app/` | Expo Router screens: Compose, Result, History, Settings |
-| `src/lib/` | API client, on-device SQLite history |
+| `src/lib/` | API client, on-device SQLite history, optional user Gemini key |
 | `src/context/` | In-memory state for the result screen |
 | `shared/validation.ts` | Input validation shared by app and server |
 | `server/` | Framework-agnostic `Request → Response` handler, services, prompts, local dev server |
@@ -20,7 +20,7 @@ The React Native app never calls an LLM. It sends one JSON request to a thin ser
 
 - Node 20+ and npm
 - Expo SDK 58 (this repo pins `expo ~58.1.0`)
-- At least one model provider API key (Google or Anthropic)
+- A Google Gemini API key on the server, or a user-supplied key in the mobile app
 
 ## Setup
 
@@ -29,16 +29,15 @@ npm install
 cp .env.example .env
 ```
 
-Fill in `.env` with at least one provider key. The app reads `EXPO_PUBLIC_*` values from the same file through Expo's env handling.
+Fill in `.env` with your server-side Gemini key. The app reads `EXPO_PUBLIC_*` values from the same file through Expo's env handling.
 
 ### Environment variables
 
 | Variable | Required | Description |
 | --- | --- | --- |
-| `GOOGLE_GENERATIVE_AI_API_KEY` | one provider key | Server-only Google API key |
-| `ANTHROPIC_API_KEY` | one provider key | Server-only Anthropic API key |
-| `UNSAID_MODEL` | no | Primary model, default `google:gemini-2.5-flash` |
-| `UNSAID_FALLBACK_MODELS` | no | Comma-separated fallbacks, default `anthropic:claude-haiku-4-5` |
+| `GOOGLE_GENERATIVE_AI_API_KEY` | recommended | Server-only Gemini API key |
+| `UNSAID_MODEL` | no | Primary model, default `google:gemini-3.5-flash` |
+| `UNSAID_FALLBACK_MODELS` | no | Comma-separated fallbacks, default `google:gemini-3.8-flash` |
 | `UNSAID_TIMEOUT_MS` | no | Per-model timeout, default `15000` |
 | `UNSAID_RATE_LIMIT_MAX` | no | Requests per window, default `10` |
 | `UNSAID_RATE_LIMIT_WINDOW_MS` | no | Window length in ms, default `600000` (10 minutes) |
@@ -46,7 +45,27 @@ Fill in `.env` with at least one provider key. The app reads `EXPO_PUBLIC_*` val
 | `PORT` | no | Local dev server port, default `3000` |
 | `EXPO_PUBLIC_API_BASE_URL` | no | Proxy base URL, default `http://localhost:3000` |
 
-Provider keys are read only by the server. Never put them in an `EXPO_PUBLIC_` variable.
+Never put a Gemini key in an `EXPO_PUBLIC_` variable.
+
+## Models and fallback
+
+The default chain is:
+
+1. `google:gemini-3.5-flash`
+2. `google:gemini-3.8-flash`
+
+Fallbacks are attempted only for transient provider failures (503/504/529, overload, timeout); other errors fail fast. Since both models use the same Google provider and key, the fallback protects against an individual model being unavailable or slow — not against a Google-wide outage or an invalid key.
+
+## Bring your own Gemini key (BYOK)
+
+Users can optionally paste their own Gemini API key in **Settings** on iOS/Android. It is stored with `expo-secure-store` (Keychain/Keystore) and sent to the proxy in the `X-User-Gemini-Key` header for that user's requests. When present, it replaces the server key for the whole model chain.
+
+- Create a key at https://aistudio.google.com/apikey.
+- Google Sign-In does **not** create a Gemini API key. OAuth would require a Google Cloud project, consent screen, IAM permissions, and access tokens; it is not a simple login flow.
+- BYOK is hidden on web because `expo-secure-store` does not support web.
+- The proxy never logs the key, the draft, the intent, or the generated message.
+
+If the user key is rejected, the app shows a friendly message asking them to check it in Settings.
 
 ## Run locally
 
@@ -92,7 +111,12 @@ The rate limiter is in-memory, which suits local use and a single instance. For 
 }
 ```
 
-At least one of `draft`/`intent` is required. Send `X-Device-Id` (generated on-device) for per-device rate limiting; the server falls back to IP.
+At least one of `draft`/`intent` is required. `tone` defaults to `neutral`.
+
+Headers:
+
+- `X-Device-Id` — generated on-device, used for rate limiting; the server falls back to IP
+- `X-User-Gemini-Key` — optional user-supplied Gemini key (BYOK)
 
 Success: `200 { "message": "..." }`
 
@@ -103,13 +127,14 @@ Errors:
 - `502 GENERATION_FAILED` — the whole model chain failed
 - `405 METHOD_NOT_ALLOWED`, `413 PAYLOAD_TOO_LARGE`, `400 INVALID_JSON`
 
-Fallbacks are attempted only for transient provider failures (503/504/529, overload, timeout); other errors fail fast. Error responses contain friendly text and never include provider details or message content.
+Error responses contain friendly text and never include provider details, keys, or message content.
 
 ## Privacy
 
 - No accounts and no analytics.
 - Drafts, intents, and results are stored only in local SQLite on the device; history can be deleted per message or all at once.
-- Message content is never logged by the app or the proxy. The proxy logs only an error class and status code on failure.
+- By default, API keys stay on the server. If the user adds one, it is stored encrypted on-device and sent to the proxy per request.
+- Message content and keys are never logged by the app or the proxy. The proxy logs only an error class and status code on failure.
 - A random anonymous device id is stored locally solely for rate limiting.
 
 ## Commands
