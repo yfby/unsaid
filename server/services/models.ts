@@ -81,7 +81,7 @@ export function resolveModelChain(
   const configuredFallbacks = env.UNSAID_FALLBACK_MODELS ?? DEFAULT_FALLBACK_MODELS;
   const fallbacks = configuredFallbacks
     .split(',')
-    .map((item) => item.trim())
+    .map((item: string) => item.trim())
     .filter(Boolean);
 
   const specs = [primary, ...fallbacks].filter((spec, index, all) => all.indexOf(spec) === index);

@@ -52,6 +52,45 @@ describe('POST /api/rewrite (mocked model)', () => {
     expect(options?.system).toContain('ONE message the person can send as-is');
   });
 
+  it('forwards a custom situation to the model prompt', async () => {
+    const generateObject = vi.fn<GenerateObjectFn>(async () => ({
+      object: { message: 'Hello, may I have two more weeks to pay?' },
+    }));
+
+    const response = await handleRewrite(
+      new Request('http://localhost/api/rewrite', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Device-Id': 'test-device-custom' },
+        body: JSON.stringify({
+          scenario: 'custom',
+          customScenario: 'ask my landlord for two more weeks to pay rent',
+          relationship: 'other',
+          customRelationship: 'landlord',
+          tone: 'custom',
+          customTone: 'polite but direct',
+          intent: 'I can pay on the 15th',
+        }),
+      }),
+      {
+        generateRewrite: (input) =>
+          generateRewrite(input, {
+            models: [{ spec: 'mock-primary', model: {} as LanguageModel }],
+            generateObject,
+            timeoutMs: 1000,
+          }),
+        rateLimiter: createInMemoryRateLimiter({ max: 10, windowMs: 60_000 }),
+      },
+    );
+
+    expect(response.status).toBe(200);
+    const options = generateObject.mock.calls[0]?.[0];
+    expect(options?.prompt).toContain(
+      '<custom_situation>\nask my landlord for two more weeks to pay rent\n</custom_situation>',
+    );
+    expect(options?.prompt).toContain('<custom_relationship>\nlandlord\n</custom_relationship>');
+    expect(options?.prompt).toContain('<custom_tone>\npolite but direct\n</custom_tone>');
+  });
+
   it('passes a user-supplied Gemini key through to generation', async () => {
     const generateRewrite = vi.fn(async (_input: unknown, options: { apiKey?: string }) => {
       expect(options.apiKey).toBe('user-gemini-key');

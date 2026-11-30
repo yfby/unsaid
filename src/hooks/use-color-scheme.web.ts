@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react';
 import { useColorScheme as useRNColorScheme } from 'react-native';
 
 /**
- * To support static rendering, this value needs to be re-calculated on the client side for web
+ * Web SSR guard: the server and the first client render must use the same
+ * scheme, then the real device scheme is applied after hydration. Always import
+ * this hook instead of `useColorScheme` from `react-native`.
  */
 export function useColorScheme() {
   const [hasHydrated, setHasHydrated] = useState(false);

@@ -7,6 +7,9 @@ import { useRewrite } from '@/context/rewrite-context';
 import { ApiError, requestRewrite } from '@/lib/api';
 import { saveHistory } from '@/lib/history';
 import {
+  MAX_CUSTOM_RELATIONSHIP_LENGTH,
+  MAX_CUSTOM_SCENARIO_LENGTH,
+  MAX_CUSTOM_TONE_LENGTH,
   MAX_FIELD_LENGTH,
   RELATIONSHIPS,
   SCENARIOS,
@@ -21,8 +24,11 @@ import {
 export default function ComposeScreen() {
   const { setCurrent } = useRewrite();
   const [scenario, setScenario] = useState<Scenario>('decline');
+  const [customScenario, setCustomScenario] = useState('');
   const [relationship, setRelationship] = useState<Relationship>('colleague');
+  const [customRelationship, setCustomRelationship] = useState('');
   const [tone, setTone] = useState<Tone>('neutral');
+  const [customTone, setCustomTone] = useState('');
   const [draft, setDraft] = useState('');
   const [intent, setIntent] = useState('');
   const [errors, setErrors] = useState<FieldErrors>({});
@@ -30,7 +36,16 @@ export default function ComposeScreen() {
   const [busy, setBusy] = useState(false);
 
   async function rewrite() {
-    const validation = validateRewriteInput({ scenario, relationship, tone, draft, intent });
+    const validation = validateRewriteInput({
+      scenario,
+      customScenario,
+      relationship,
+      customRelationship,
+      tone,
+      customTone,
+      draft,
+      intent,
+    });
     if (!validation.success) {
       setErrors(validation.errors);
       return;
@@ -64,23 +79,65 @@ export default function ComposeScreen() {
         label="What are you doing?"
         options={SCENARIOS}
         value={scenario}
-        onChange={setScenario}
+        onChange={(value) => {
+          setScenario(value);
+          if (value !== 'custom') setCustomScenario('');
+        }}
         error={errors.scenario}
       />
+      {scenario === 'custom' ? (
+        <TextField
+          label="Your situation"
+          value={customScenario}
+          onChangeText={setCustomScenario}
+          placeholder="Ask my landlord for more time to pay rent..."
+          error={errors.customScenario}
+          maxLength={MAX_CUSTOM_SCENARIO_LENGTH}
+          multiline={false}
+        />
+      ) : null}
       <ChoiceGroup
         label="Who is it for?"
         options={RELATIONSHIPS}
         value={relationship}
-        onChange={setRelationship}
+        onChange={(value) => {
+          setRelationship(value);
+          if (value !== 'other') setCustomRelationship('');
+        }}
         error={errors.relationship}
       />
+      {relationship === 'other' ? (
+        <TextField
+          label="Your relationship"
+          value={customRelationship}
+          onChangeText={setCustomRelationship}
+          placeholder="e.g. landlord, neighbor, ex-classmate..."
+          error={errors.customRelationship}
+          maxLength={MAX_CUSTOM_RELATIONSHIP_LENGTH}
+          multiline={false}
+        />
+      ) : null}
       <ChoiceGroup
         label="Tone"
         options={TONES}
         value={tone}
-        onChange={setTone}
+        onChange={(value) => {
+          setTone(value);
+          if (value !== 'custom') setCustomTone('');
+        }}
         error={errors.tone}
       />
+      {tone === 'custom' ? (
+        <TextField
+          label="Your tone"
+          value={customTone}
+          onChangeText={setCustomTone}
+          placeholder="e.g. warm but direct, playful, matter-of-fact..."
+          error={errors.customTone}
+          maxLength={MAX_CUSTOM_TONE_LENGTH}
+          multiline={false}
+        />
+      ) : null}
 
       <SectionHeading>Your words</SectionHeading>
       <TextField

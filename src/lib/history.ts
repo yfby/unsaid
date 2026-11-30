@@ -15,8 +15,11 @@ type HistoryRow = {
   id: number;
   created_at: number;
   scenario: string;
+  custom_scenario: string | null;
   relationship: string;
+  custom_relationship: string | null;
   tone: string;
+  custom_tone: string | null;
   draft: string | null;
   intent: string | null;
   message: string;
@@ -34,14 +37,27 @@ async function getDatabase(): Promise<SQLiteDatabase> {
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           created_at INTEGER NOT NULL,
           scenario TEXT NOT NULL,
+          custom_scenario TEXT,
           relationship TEXT NOT NULL,
+          custom_relationship TEXT,
           tone TEXT NOT NULL,
+          custom_tone TEXT,
           draft TEXT,
           intent TEXT,
           message TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_messages_created_at ON messages(created_at DESC);
       `);
+
+      // Existing installs predate custom values for situations, relationships, and tones.
+      const columns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(messages)');
+      const columnNames = new Set(columns.map((column) => column.name));
+      for (const column of ['custom_scenario', 'custom_relationship', 'custom_tone'] as const) {
+        if (!columnNames.has(column)) {
+          await db.execAsync(`ALTER TABLE messages ADD COLUMN ${column} TEXT`);
+        }
+      }
+
       return db;
     })().catch((error: unknown) => {
       databasePromise = null;
@@ -56,8 +72,11 @@ function toEntry(row: HistoryRow): HistoryEntry {
     id: row.id,
     createdAt: row.created_at,
     scenario: row.scenario as HistoryEntry['scenario'],
+    ...(row.custom_scenario ? { customScenario: row.custom_scenario } : {}),
     relationship: row.relationship as HistoryEntry['relationship'],
+    ...(row.custom_relationship ? { customRelationship: row.custom_relationship } : {}),
     tone: row.tone as HistoryEntry['tone'],
+    ...(row.custom_tone ? { customTone: row.custom_tone } : {}),
     ...(row.draft ? { draft: row.draft } : {}),
     ...(row.intent ? { intent: row.intent } : {}),
     message: row.message,
@@ -69,9 +88,22 @@ export async function saveHistory(input: RewriteInput, message: string): Promise
   const db = await getDatabase();
   const createdAt = Date.now();
   const result = await db.runAsync(
-    `INSERT INTO messages (created_at, scenario, relationship, tone, draft, intent, message)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    [createdAt, input.scenario, input.relationship, input.tone, input.draft ?? null, input.intent ?? null, message],
+    `INSERT INTO messages (
+       created_at, scenario, custom_scenario, relationship, custom_relationship,
+       tone, custom_tone, draft, intent, message
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      createdAt,
+      input.scenario,
+      input.customScenario ?? null,
+      input.relationship,
+      input.customRelationship ?? null,
+      input.tone,
+      input.customTone ?? null,
+      input.draft ?? null,
+      input.intent ?? null,
+      message,
+    ],
   );
 
   return {
@@ -85,7 +117,8 @@ export async function saveHistory(input: RewriteInput, message: string): Promise
 export async function listHistory(): Promise<HistoryEntry[]> {
   const db = await getDatabase();
   const rows = await db.getAllAsync<HistoryRow>(
-    `SELECT id, created_at, scenario, relationship, tone, draft, intent, message
+    `SELECT id, created_at, scenario, custom_scenario, relationship, custom_relationship,
+            tone, custom_tone, draft, intent, message
      FROM messages ORDER BY created_at DESC, id DESC LIMIT ${MAX_ENTRIES}`,
   );
   return rows.map(toEntry);
@@ -94,7 +127,8 @@ export async function listHistory(): Promise<HistoryEntry[]> {
 export async function getHistoryEntry(id: number): Promise<HistoryEntry | null> {
   const db = await getDatabase();
   const row = await db.getFirstAsync<HistoryRow>(
-    `SELECT id, created_at, scenario, relationship, tone, draft, intent, message
+    `SELECT id, created_at, scenario, custom_scenario, relationship, custom_relationship,
+            tone, custom_tone, draft, intent, message
      FROM messages WHERE id = ?`,
     id,
   );

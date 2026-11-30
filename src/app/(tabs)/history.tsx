@@ -7,6 +7,7 @@ import { Button, ButtonRow, Card, EmptyState, Notice, Screen } from '@/component
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { clearHistory, deleteHistoryEntry, listHistory, type HistoryEntry } from '@/lib/history';
+import { relationshipLabel, scenarioLabel, toneLabel } from '@/lib/option-labels';
 
 function formatDate(timestamp: number): string {
   return new Date(timestamp).toLocaleString(undefined, {
@@ -89,7 +90,7 @@ export default function HistoryScreen() {
             style={({ pressed }) => [styles.entryMain, { opacity: pressed ? 0.65 : 1 }]}>
             <ThemedText type="smallBold">{formatDate(entry.createdAt)}</ThemedText>
             <ThemedText type="small" themeColor="textSecondary">
-              {capitalize(entry.scenario)} · {entry.relationship} · {entry.tone}
+              {scenarioLabel(entry)} · {relationshipLabel(entry)} · {toneLabel(entry)}
             </ThemedText>
             <ThemedText numberOfLines={3}>{entry.message}</ThemedText>
           </Pressable>
@@ -127,10 +128,6 @@ export default function HistoryScreen() {
       ) : null}
     </Screen>
   );
-}
-
-function capitalize(value: string): string {
-  return value.charAt(0).toUpperCase() + value.slice(1);
 }
 
 const styles = StyleSheet.create({

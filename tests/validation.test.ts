@@ -38,6 +38,115 @@ describe('validateRewriteInput', () => {
     if (result.success) expect(result.data.tone).toBe('neutral');
   });
 
+  it('accepts a trimmed custom situation', () => {
+    const result = validateRewriteInput({
+      scenario: 'custom',
+      customScenario: '  ask my landlord for more time to pay rent  ',
+      relationship: 'friend',
+      tone: 'gentle',
+      intent: 'I can pay on the 15th',
+    });
+
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data).toEqual({
+        scenario: 'custom',
+        customScenario: 'ask my landlord for more time to pay rent',
+        relationship: 'friend',
+        tone: 'gentle',
+        intent: 'I can pay on the 15th',
+      });
+    }
+  });
+
+  it('requires a custom situation when the custom scenario is selected', () => {
+    const result = validateRewriteInput({ ...base, scenario: 'custom', draft: 'Hello' });
+    expect(result.success).toBe(false);
+    if (!result.success) expect(result.errors.customScenario).toMatch(/describe your situation/i);
+  });
+
+  it('enforces the custom situation character limit', () => {
+    const result = validateRewriteInput({
+      ...base,
+      scenario: 'custom',
+      customScenario: 'x'.repeat(121),
+      draft: 'Hello',
+    });
+    expect(result.success).toBe(false);
+    if (!result.success) expect(result.errors.customScenario).toMatch(/120 characters or fewer/);
+  });
+
+  it('drops a custom situation supplied for a preset scenario', () => {
+    const result = validateRewriteInput({ ...base, customScenario: 'not used', draft: 'Hello' });
+    expect(result.success).toBe(true);
+    if (result.success) expect(result.data).not.toHaveProperty('customScenario');
+  });
+
+  it('accepts custom relationship and tone text', () => {
+    const result = validateRewriteInput({
+      scenario: 'custom',
+      customScenario: 'ask my landlord for more time to pay rent',
+      relationship: 'other',
+      customRelationship: '  landlord  ',
+      tone: 'custom',
+      customTone: '  polite but direct  ',
+      intent: 'I can pay on the 15th',
+    });
+
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.customRelationship).toBe('landlord');
+      expect(result.data.customTone).toBe('polite but direct');
+    }
+  });
+
+  it('requires text when relationship is other or tone is custom', () => {
+    const result = validateRewriteInput({
+      ...base,
+      relationship: 'other',
+      tone: 'custom',
+      draft: 'Hello',
+    });
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.errors.customRelationship).toMatch(/describe your relationship/i);
+      expect(result.errors.customTone).toMatch(/describe your tone/i);
+    }
+  });
+
+  it('enforces custom relationship and tone character limits', () => {
+    const result = validateRewriteInput({
+      ...base,
+      relationship: 'other',
+      customRelationship: 'x'.repeat(81),
+      tone: 'custom',
+      customTone: 'y'.repeat(81),
+      draft: 'Hello',
+    });
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.errors.customRelationship).toMatch(/80 characters or fewer/);
+      expect(result.errors.customTone).toMatch(/80 characters or fewer/);
+    }
+  });
+
+  it('drops custom relationship and tone supplied for preset options', () => {
+    const result = validateRewriteInput({
+      ...base,
+      customRelationship: 'not used',
+      customTone: 'not used',
+      draft: 'Hello',
+    });
+
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data).not.toHaveProperty('customRelationship');
+      expect(result.data).not.toHaveProperty('customTone');
+    }
+  });
+
   it('requires at least one of draft or intent', () => {
     const result = validateRewriteInput(base);
     expect(result.success).toBe(false);

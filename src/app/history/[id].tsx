@@ -7,6 +7,7 @@ import { ThemedText } from '@/components/themed-text';
 import { Button, ButtonRow, Card, Notice, Screen } from '@/components/ui';
 import { useTheme } from '@/hooks/use-theme';
 import { deleteHistoryEntry, getHistoryEntry, type HistoryEntry } from '@/lib/history';
+import { relationshipLabel, scenarioLabel, toneLabel } from '@/lib/option-labels';
 
 export default function HistoryDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -81,6 +82,9 @@ export default function HistoryDetailScreen() {
         <>
           <ThemedText type="small" themeColor="textSecondary">
             {new Date(entry.createdAt).toLocaleString()}
+          </ThemedText>
+          <ThemedText type="small" themeColor="textSecondary">
+            {scenarioLabel(entry)} · {relationshipLabel(entry)} · {toneLabel(entry)}
           </ThemedText>
           <Card>
             <ThemedText style={{ fontSize: 19, lineHeight: 30 }}>{entry.message}</ThemedText>

@@ -1,3 +1,10 @@
+allowBuilds:
+  esbuild: true
+permissions:
+  ai:
+    skills: false
+  expo-sqlite:
+    skills: false
 minimumReleaseAgeExclude:
   - '@ai-sdk/gateway@4.0.158'
   - '@ai-sdk/google@4.0.129'

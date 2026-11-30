@@ -2,6 +2,8 @@
 
 A small mobile app that turns a difficult draft (or just an intent) into **one** message you can send as-is. No chatbot, no threads, no follow-up questions, no alternatives — one request, one response.
 
+Pick quick options or describe your own in a few words: **Custom** for the situation, **Other** for the relationship, and **Custom** for the tone. Custom text is sent to the model as context and saved with the message in local history.
+
 The React Native app never calls an LLM directly. It sends one JSON request to a thin server proxy that uses the Vercel AI SDK with a single-field Zod schema (`{ message: string }`).
 
 ## What's where
@@ -103,15 +105,18 @@ The rate limiter is in-memory, which suits local use and a single instance. For 
 
 ```json
 {
-  "scenario": "decline | boundary | disappointment",
+  "scenario": "decline | boundary | disappointment | custom",
+  "customScenario": "required when scenario is custom, max 120 chars",
   "relationship": "colleague | family | friend | partner | other",
-  "tone": "gentle | neutral | firm",
+  "customRelationship": "required when relationship is other, max 80 chars",
+  "tone": "gentle | neutral | firm | custom",
+  "customTone": "required when tone is custom, max 80 chars",
   "draft": "optional text, max 2000 chars",
   "intent": "optional text, max 2000 chars"
 }
 ```
 
-At least one of `draft`/`intent` is required. `tone` defaults to `neutral`.
+At least one of `draft`/`intent` is required. `tone` defaults to `neutral`. Custom text fields are ignored unless their matching option is selected.
 
 Headers:
 
