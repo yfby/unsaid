@@ -180,3 +180,68 @@ describe('POST /api/rewrite (mocked model)', () => {
     expect(deps.generateRewrite).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('CORS for POST /api/rewrite', () => {
+  function preflight(origin: string): Request {
+    return new Request('http://localhost/api/rewrite', {
+      method: 'OPTIONS',
+      headers: {
+        Origin: origin,
+        'Access-Control-Request-Method': 'POST',
+        'Access-Control-Request-Headers': 'content-type, x-device-id, x-user-gemini-key',
+      },
+    });
+  }
+
+  it('allows the app headers in the default wildcard preflight', async () => {
+    const response = await handleRewrite(preflight('http://localhost:8081'));
+
+    expect(response.status).toBe(204);
+    expect(response.headers.get('Access-Control-Allow-Origin')).toBe('*');
+    expect(response.headers.get('Access-Control-Allow-Methods')).toBe('POST, OPTIONS');
+    const allowedHeaders = response.headers.get('Access-Control-Allow-Headers') ?? '';
+    expect(allowedHeaders).toContain('X-Device-Id');
+    expect(allowedHeaders).toContain('X-User-Gemini-Key');
+  });
+
+  it('accepts a configured origin even with a trailing slash', async () => {
+    const response = await handleRewrite(preflight('http://localhost:8081'), {
+      allowedOrigin: 'https://example.com, http://localhost:8081/',
+    });
+
+    expect(response.status).toBe(204);
+    expect(response.headers.get('Access-Control-Allow-Origin')).toBe('http://localhost:8081');
+    expect(response.headers.get('Vary')).toBe('Origin');
+  });
+
+  it('does not allow an unlisted origin', async () => {
+    const response = await handleRewrite(preflight('http://evil.example'), {
+      allowedOrigin: 'https://unsaid.app',
+    });
+
+    expect(response.status).toBe(204);
+    expect(response.headers.get('Access-Control-Allow-Origin')).toBeNull();
+  });
+
+  it('adds the allowed origin to successful POST responses', async () => {
+    const response = await handleRewrite(
+      new Request('http://localhost/api/rewrite', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: 'http://localhost:8081',
+          'X-Device-Id': 'cors-device',
+        },
+        body: JSON.stringify(validBody),
+      }),
+      {
+        allowedOrigin: 'http://localhost:8081',
+        generateRewrite: async () => 'You can do this.',
+        rateLimiter: createInMemoryRateLimiter({ max: 10, windowMs: 60_000 }),
+      },
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Access-Control-Allow-Origin')).toBe('http://localhost:8081');
+  });
+});

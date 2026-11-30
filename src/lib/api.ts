@@ -1,20 +1,39 @@
+import Constants from 'expo-constants';
 import Storage from 'expo-sqlite/kv-store';
+import { Platform } from 'react-native';
 
-import type { FieldErrors, RewriteInput } from '../../shared/validation';
+import {
+  USER_KEY_REJECTED_MESSAGE,
+  type FieldErrors,
+  type RewriteInput,
+} from '../../shared/validation';
+import { resolveApiBaseUrl } from './api-base-url';
 import { getGeminiApiKey } from './user-key';
 
-const DEFAULT_BASE_URL = 'http://localhost:3000';
 const DEVICE_ID_KEY = 'unsaid.deviceId';
 const REQUEST_TIMEOUT_MS = 30_000;
 
+export type ApiErrorCode =
+  | 'VALIDATION_ERROR'
+  | 'INVALID_JSON'
+  | 'PAYLOAD_TOO_LARGE'
+  | 'RATE_LIMITED'
+  | 'GENERATION_FAILED'
+  | 'USER_KEY_REJECTED'
+  | 'METHOD_NOT_ALLOWED'
+  | 'BAD_RESPONSE'
+  | 'NETWORK'
+  | 'TIMEOUT'
+  | 'UNKNOWN';
+
 export class ApiError extends Error {
-  readonly code: string;
+  readonly code: ApiErrorCode;
   readonly fields?: FieldErrors;
   readonly retryAfterSeconds?: number;
 
   constructor(
     message: string,
-    code: string,
+    code: ApiErrorCode,
     extras: { fields?: FieldErrors; retryAfterSeconds?: number } = {},
   ) {
     super(message);
@@ -27,8 +46,16 @@ export class ApiError extends Error {
 
 /** The app never talks to a model provider directly, only to this proxy. */
 export function getApiBaseUrl(): string {
-  const configured = process.env.EXPO_PUBLIC_API_BASE_URL?.trim();
-  return (configured || DEFAULT_BASE_URL).replace(/\/+$/, '');
+  return resolveApiBaseUrl({
+    configured: process.env.EXPO_PUBLIC_API_BASE_URL,
+    platform: Platform.OS,
+    hostUri: Constants.expoConfig?.hostUri,
+    location:
+      typeof window === 'undefined'
+        ? null
+        : { hostname: window.location.hostname, origin: window.location.origin },
+    isDev: process.env.NODE_ENV !== 'production',
+  });
 }
 
 let deviceIdPromise: Promise<string> | null = null;
@@ -55,6 +82,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/** Maps a wire error to a specific, friendly client error without logging it. */
 function readError(response: Response, payload: unknown): ApiError {
   const error = isRecord(payload) && isRecord(payload.error) ? payload.error : undefined;
   const code = typeof error?.code === 'string' ? error.code : '';
@@ -63,27 +91,66 @@ function readError(response: Response, payload: unknown): ApiError {
   const retryHeader = Number(response.headers.get('Retry-After'));
   const retryAfterSeconds = Number.isFinite(retryHeader) && retryHeader > 0 ? retryHeader : undefined;
 
-  if (code === 'VALIDATION_ERROR') {
+  if (response.status === 400 && code === 'VALIDATION_ERROR') {
     const firstFieldError = fields ? Object.values(fields).find(Boolean) : undefined;
     return new ApiError(firstFieldError ?? serverMessage ?? 'Please check your details.', code, {
       fields,
     });
   }
-  if (code === 'RATE_LIMITED' || response.status === 429) {
+
+  if (response.status === 400 && code === 'INVALID_JSON') {
+    return new ApiError(serverMessage || 'Please send a valid JSON request.', 'INVALID_JSON');
+  }
+
+  if (response.status === 400) {
+    return new ApiError(serverMessage || 'Please check your details and try again.', 'UNKNOWN', {
+      fields,
+    });
+  }
+
+  if (response.status === 405) {
     return new ApiError(
-      serverMessage || 'Too many requests. Please wait a moment and try again.',
+      serverMessage || 'This request is not supported. Please try again.',
+      'METHOD_NOT_ALLOWED',
+    );
+  }
+
+  if (response.status === 413) {
+    return new ApiError(
+      serverMessage || 'That request is too large. Please shorten your draft or intent.',
+      'PAYLOAD_TOO_LARGE',
+    );
+  }
+
+  if (response.status === 429 || code === 'RATE_LIMITED') {
+    const retryHint = retryAfterSeconds ? ` Try again in ${retryAfterSeconds} seconds.` : '';
+    return new ApiError(
+      `${serverMessage || 'Too many requests. Please wait a moment and try again.'}${retryHint}`,
       'RATE_LIMITED',
       { retryAfterSeconds },
     );
   }
-  if (code === 'GENERATION_FAILED' || response.status >= 500) {
+
+  // The wire code stays GENERATION_FAILED; a rejected BYOK key is identified by
+  // the friendly message the server already sends, so the API shape is unchanged.
+  if (response.status === 502 || code === 'GENERATION_FAILED') {
+    if (serverMessage === USER_KEY_REJECTED_MESSAGE) {
+      return new ApiError(serverMessage, 'USER_KEY_REJECTED');
+    }
     return new ApiError(
       serverMessage || 'We could not write your message right now. Please try again.',
       'GENERATION_FAILED',
     );
   }
 
-  return new ApiError(serverMessage || 'Something went wrong. Please try again.', code || 'UNKNOWN');
+  if (response.status >= 500) {
+    return new ApiError(
+      serverMessage || 'We could not write your message right now. Please try again.',
+      'GENERATION_FAILED',
+    );
+  }
+
+  return new ApiError(serverMessage || 'Something went wrong. Please try again.', 'UNKNOWN');
 }
 
 /**
@@ -114,7 +181,7 @@ export async function requestRewrite(input: RewriteInput): Promise<string> {
     try {
       payload = await response.json();
     } catch {
-      // Handled below with a generic, friendly error.
+      // Error responses without JSON are handled from the status code.
     }
 
     if (!response.ok) throw readError(response, payload);
@@ -126,7 +193,7 @@ export async function requestRewrite(input: RewriteInput): Promise<string> {
     return payload.message.trim();
   } catch (error: unknown) {
     if (error instanceof ApiError) throw error;
-    if (error instanceof Error && error.name === 'AbortError') {
+    if (controller.signal.aborted || (error instanceof Error && error.name === 'AbortError')) {
       throw new ApiError('The request took too long. Please try again.', 'TIMEOUT');
     }
     throw new ApiError('Could not reach Unsaid. Check your connection and try again.', 'NETWORK');

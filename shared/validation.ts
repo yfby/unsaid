@@ -13,6 +13,10 @@ export const MAX_CUSTOM_SCENARIO_LENGTH = 120;
 export const MAX_CUSTOM_RELATIONSHIP_LENGTH = 80;
 export const MAX_CUSTOM_TONE_LENGTH = 80;
 
+/** Shared so the client can explain a rejected BYOK key without a new wire code. */
+export const USER_KEY_REJECTED_MESSAGE =
+  'Your Gemini key was not accepted. Check it in Settings and try again.';
+
 export type Scenario = (typeof SCENARIOS)[number];
 export type Relationship = (typeof RELATIONSHIPS)[number];
 export type Tone = (typeof TONES)[number];

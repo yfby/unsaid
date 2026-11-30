@@ -1,5 +1,10 @@
 import { ApiError } from '@google/genai';
-import { validateRewriteInput, type RewriteInput, type FieldErrors } from '../shared/validation';
+import {
+  USER_KEY_REJECTED_MESSAGE,
+  validateRewriteInput,
+  type RewriteInput,
+  type FieldErrors,
+} from '../shared/validation';
 import { rateLimiterFromEnv, type RateLimiter } from './lib/rate-limit';
 import { resolveAvailableModelChain } from './services/models';
 import { generateRewrite as generateRewriteWithDefaults } from './services/rewrite';
@@ -43,9 +48,13 @@ function errorJson(
 }
 
 function corsHeaders(request: Request, configured: string): Record<string, string> {
-  if (configured === '*') return { 'Access-Control-Allow-Origin': '*' };
-  const allowed = configured.split(',').map((item) => item.trim());
-  const origin = request.headers.get('origin');
+  const allowed = configured
+    .split(',')
+    .map((item) => item.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+  if (allowed.includes('*')) return { 'Access-Control-Allow-Origin': '*' };
+
+  const origin = request.headers.get('origin')?.replace(/\/+$/, '');
   if (origin && allowed.includes(origin)) {
     return { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' };
   }
@@ -185,7 +194,7 @@ export async function handleRewrite(
 
     const keyRejected = Boolean(userApiKey && (status === 401 || status === 403));
     const message = keyRejected
-      ? 'Your Gemini key was not accepted. Check it in Settings and try again.'
+      ? USER_KEY_REJECTED_MESSAGE
       : 'We could not write your message right now. Please try again.';
 
     return errorJson(502, 'GENERATION_FAILED', message, {}, cors);
