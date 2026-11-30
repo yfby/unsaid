@@ -1,28 +1,65 @@
-import { generateObject as sdkGenerateObject, type LanguageModel } from 'ai';
-import { z } from 'zod';
+import { GoogleGenAI, Type } from '@google/genai';
 import type { RewriteInput } from '../../shared/validation';
 import { SYSTEM_PROMPT, buildRewritePrompt } from '../prompts';
 import { withModelFallback, type FallbackOptions } from './fallback';
 import { resolveModelChain, type ModelEntry } from './models';
 
 /** Exactly one field: the message the sender can copy and send. */
-export const MESSAGE_SCHEMA = z.object({
-  message: z.string().min(1).describe('The single message, ready to send as-is.'),
-});
+export const MESSAGE_JSON_SCHEMA = {
+  type: Type.OBJECT,
+  properties: {
+    message: {
+      type: Type.STRING,
+      description: 'The single message, ready to send as-is.',
+    },
+  },
+  required: ['message'],
+  propertyOrdering: ['message'],
+} as const;
 
-export type GenerateObjectFn = (options: {
-  model: LanguageModel;
+export type GenerateFn = (options: {
+  modelId: string;
+  apiKey?: string;
   system: string;
   prompt: string;
-  schema: typeof MESSAGE_SCHEMA;
-  maxRetries: number;
+  schema: typeof MESSAGE_JSON_SCHEMA;
   abortSignal: AbortSignal;
 }) => Promise<{ object: { message: string } }>;
 
-const defaultGenerateObject: GenerateObjectFn = async (options) => {
-  // generateObject enforces the schema; retry handling is owned by the chain.
-  const result = await sdkGenerateObject(options);
-  return { object: result.object };
+const defaultGenerate: GenerateFn = async (options) => {
+  // responseJsonSchema enforces the shape; retry handling is owned by the chain.
+  const client = new GoogleGenAI(options.apiKey ? { apiKey: options.apiKey } : {});
+  const response = await client.models.generateContent({
+    model: options.modelId,
+    contents: options.prompt,
+    config: {
+      systemInstruction: options.system,
+      responseMimeType: 'application/json',
+      responseJsonSchema: options.schema,
+      abortSignal: options.abortSignal,
+    },
+  });
+
+  const text = response.text?.trim();
+  if (!text) throw new EmptyMessageError();
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new MalformedResponseError();
+  }
+
+  if (
+    typeof parsed !== 'object' ||
+    parsed === null ||
+    !('message' in parsed) ||
+    typeof parsed.message !== 'string'
+  ) {
+    throw new MalformedResponseError();
+  }
+
+  return { object: { message: parsed.message } };
 };
 
 export type RewriteDeps = {
@@ -30,7 +67,7 @@ export type RewriteDeps = {
   models?: readonly ModelEntry[];
   /** Per-request user key (BYOK); replaces the server key when supplied. */
   apiKey?: string;
-  generateObject?: GenerateObjectFn;
+  generate?: GenerateFn;
   timeoutMs?: number;
   onRetry?: FallbackOptions['onRetry'];
 };
@@ -39,6 +76,13 @@ export class EmptyMessageError extends Error {
   readonly name = 'EmptyMessageError';
   constructor() {
     super('The model returned an empty message.');
+  }
+}
+
+export class MalformedResponseError extends Error {
+  readonly name = 'MalformedResponseError';
+  constructor() {
+    super('The model returned a response in an unexpected format.');
   }
 }
 
@@ -53,7 +97,7 @@ export async function generateRewrite(
   deps: RewriteDeps = {},
 ): Promise<string> {
   const models = deps.models ?? resolveModelChain(process.env, deps.apiKey);
-  const generate = deps.generateObject ?? defaultGenerateObject;
+  const generate = deps.generate ?? defaultGenerate;
   const timeoutMs = deps.timeoutMs ?? configuredTimeoutMs();
   const prompt = buildRewritePrompt(input);
 
@@ -61,11 +105,11 @@ export async function generateRewrite(
     models,
     async (entry) => {
       const result = await generate({
-        model: entry.model,
+        modelId: entry.modelId,
+        apiKey: entry.apiKey,
         system: SYSTEM_PROMPT,
         prompt,
-        schema: MESSAGE_SCHEMA,
-        maxRetries: 0,
+        schema: MESSAGE_JSON_SCHEMA,
         abortSignal: AbortSignal.timeout(timeoutMs),
       });
 

@@ -23,8 +23,10 @@ describe('Google-only model chain', () => {
       'google:gemini-3.5-flash',
       'google:gemini-3.8-flash',
     ]);
-    expect(chain[0]?.model).toBeDefined();
-    expect(chain[1]?.model).toBeDefined();
+    expect(chain.map((entry) => entry.modelId)).toEqual([
+      'gemini-3.5-flash',
+      'gemini-3.8-flash',
+    ]);
   });
 
   it('de-duplicates models while preserving order', () => {
@@ -50,8 +52,9 @@ describe('Google-only model chain', () => {
 
   it('accepts a server key or a per-request user key', () => {
     expect(hasCredentialsFor(DEFAULT_MODEL, env())).toBe(false);
+    expect(hasCredentialsFor(DEFAULT_MODEL, env({ GEMINI_API_KEY: 'server-key' }))).toBe(true);
     expect(
-      hasCredentialsFor(DEFAULT_MODEL, env({ GOOGLE_GENERATIVE_AI_API_KEY: 'server-key' })),
+      hasCredentialsFor(DEFAULT_MODEL, env({ GOOGLE_GENERATIVE_AI_API_KEY: 'legacy-key' })),
     ).toBe(true);
     expect(hasCredentialsFor(DEFAULT_MODEL, env(), 'user-key')).toBe(true);
 
@@ -59,6 +62,11 @@ describe('Google-only model chain', () => {
       'google:gemini-3.5-flash',
       'google:gemini-3.8-flash',
     ]);
+  });
+
+  it('lets a user key replace the server key for the whole chain', () => {
+    const chain = resolveModelChain(env({ GEMINI_API_KEY: 'server-key' }), 'user-key');
+    expect(chain.map((entry) => entry.apiKey)).toEqual(['user-key', 'user-key']);
   });
 
   it('throws when no Google key is configured', () => {

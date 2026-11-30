@@ -1,4 +1,4 @@
-import { APICallError } from 'ai';
+import { ApiError } from '@google/genai';
 import { describe, expect, it, vi } from 'vitest';
 import {
   FallbackChainError,
@@ -7,14 +7,8 @@ import {
   type RetryEvent,
 } from '../server/services/fallback';
 
-function overloaded(statusCode = 503): APICallError {
-  return new APICallError({
-    message: 'Provider overloaded',
-    url: 'https://example.test/generate',
-    requestBodyValues: {},
-    statusCode,
-    isRetryable: true,
-  });
+function overloaded(statusCode = 503): ApiError {
+  return new ApiError({ message: 'Provider overloaded', status: statusCode });
 }
 
 describe('withModelFallback', () => {
@@ -60,12 +54,7 @@ describe('withModelFallback', () => {
   });
 
   it('does not retry non-transient errors', async () => {
-    const badRequest = new APICallError({
-      message: 'Invalid request',
-      url: 'https://example.test/generate',
-      requestBodyValues: {},
-      statusCode: 400,
-    });
+    const badRequest = new ApiError({ message: 'Invalid request', status: 400 });
     const run = vi.fn<(item: string, index: number) => Promise<string>>().mockRejectedValue(badRequest);
 
     await expect(withModelFallback(['a', 'b'], run)).rejects.toBeInstanceOf(FallbackChainError);
@@ -91,14 +80,7 @@ describe('isRetryableModelError', () => {
   it('does not retry ordinary failures', () => {
     expect(isRetryableModelError(new Error('bad input'))).toBe(false);
     expect(
-      isRetryableModelError(
-        new APICallError({
-          message: 'Unauthorized',
-          url: 'https://example.test/generate',
-          requestBodyValues: {},
-          statusCode: 401,
-        }),
-      ),
+      isRetryableModelError(new ApiError({ message: 'Unauthorized', status: 401 })),
     ).toBe(false);
   });
 });

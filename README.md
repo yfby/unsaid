@@ -4,7 +4,7 @@ A small mobile app that turns a difficult draft (or just an intent) into **one**
 
 Pick quick options or describe your own in a few words: **Custom** for the situation, **Other** for the relationship, and **Custom** for the tone. Custom text is sent to the model as context and saved with the message in local history.
 
-The React Native app never calls an LLM directly. It sends one JSON request to a thin server proxy that uses the Vercel AI SDK with a single-field Zod schema (`{ message: string }`).
+The React Native app never calls an LLM directly. It sends one JSON request to a thin Express proxy that uses the official `@google/genai` SDK with a single-field JSON schema (`{ message: string }`).
 
 ## What's where
 
@@ -14,20 +14,20 @@ The React Native app never calls an LLM directly. It sends one JSON request to a
 | `src/lib/` | API client, on-device SQLite history, optional user Gemini key |
 | `src/context/` | In-memory state for the result screen |
 | `shared/validation.ts` | Input validation shared by app and server |
-| `server/` | Framework-agnostic `Request → Response` handler, services, prompts, local dev server |
+| `server/` | Framework-agnostic `Request → Response` handler, services, prompts, Express dev server |
 | `api/rewrite.ts` | Vercel function entry point (`POST /api/rewrite`) |
 | `tests/` | Unit tests and a mocked integration test |
 
 ## Requirements
 
-- Node 20+ and npm
+- Node 22+ and pnpm (required by `@google/genai` 3.x)
 - Expo SDK 58 (this repo pins `expo ~58.1.0`)
 - A Google Gemini API key on the server, or a user-supplied key in the mobile app
 
 ## Setup
 
 ```bash
-npm install
+pnpm install
 cp .env.example .env
 ```
 
@@ -37,14 +37,15 @@ Fill in `.env` with your server-side Gemini key. The app reads `EXPO_PUBLIC_*` v
 
 | Variable | Required | Description |
 | --- | --- | --- |
-| `GOOGLE_GENERATIVE_AI_API_KEY` | recommended | Server-only Gemini API key |
+| `GEMINI_API_KEY` | recommended | Server-only Gemini API key used by `@google/genai` |
+| `GOOGLE_GENERATIVE_AI_API_KEY` | no | Legacy alias for the server key; `GEMINI_API_KEY` wins |
 | `UNSAID_MODEL` | no | Primary model, default `google:gemini-3.5-flash` |
 | `UNSAID_FALLBACK_MODELS` | no | Comma-separated fallbacks, default `google:gemini-3.8-flash` |
 | `UNSAID_TIMEOUT_MS` | no | Per-model timeout, default `15000` |
 | `UNSAID_RATE_LIMIT_MAX` | no | Requests per window, default `10` |
 | `UNSAID_RATE_LIMIT_WINDOW_MS` | no | Window length in ms, default `600000` (10 minutes) |
 | `UNSAID_ALLOWED_ORIGIN` | no | Comma-separated CORS origins, default `*` |
-| `PORT` | no | Local dev server port, default `3000` |
+| `PORT` | no | Local Express dev server port, default `3000` |
 | `EXPO_PUBLIC_API_BASE_URL` | no | Proxy base URL, default `http://localhost:3000` |
 
 Never put a Gemini key in an `EXPO_PUBLIC_` variable.
@@ -56,7 +57,7 @@ The default chain is:
 1. `google:gemini-3.5-flash`
 2. `google:gemini-3.8-flash`
 
-Fallbacks are attempted only for transient provider failures (503/504/529, overload, timeout); other errors fail fast. Since both models use the same Google provider and key, the fallback protects against an individual model being unavailable or slow — not against a Google-wide outage or an invalid key.
+The optional `google:` prefix is stripped before the model id is passed to `@google/genai`. Fallbacks are attempted only for transient provider failures (503/504/529, overload, timeout); other errors fail fast. Since both models use the same Google provider and key, the fallback protects against an individual model being unavailable or slow — not against a Google-wide outage or an invalid key.
 
 ## Bring your own Gemini key (BYOK)
 
@@ -71,16 +72,16 @@ If the user key is rejected, the app shows a friendly message asking them to che
 
 ## Run locally
 
-Terminal 1 — proxy:
+Terminal 1 — Express proxy:
 
 ```bash
-npm run server
+pnpm server
 ```
 
 Terminal 2 — Expo:
 
 ```bash
-npm start
+pnpm start
 ```
 
 Then open iOS/Android with Expo Go or a development build, or press `w` for web.
@@ -145,12 +146,12 @@ Error responses contain friendly text and never include provider details, keys, 
 ## Commands
 
 ```bash
-npm start          # Expo dev server
-npm run ios        # iOS simulator
-npm run android    # Android emulator
-npm run web        # browser
-npm run server     # local proxy at http://localhost:3000/api/rewrite
-npm test           # Vitest unit + integration tests
-npm run typecheck  # tsc --noEmit
-npm run lint       # Expo lint
+pnpm start          # Expo dev server
+pnpm ios            # iOS simulator
+pnpm android        # Android emulator
+pnpm web            # browser
+pnpm server         # Express proxy at http://localhost:3000/api/rewrite
+pnpm test           # Vitest unit + integration tests
+pnpm typecheck      # tsc --noEmit
+pnpm lint           # Expo lint
 ```

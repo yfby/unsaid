@@ -1,4 +1,4 @@
-import { APICallError } from 'ai';
+import { ApiError } from '@google/genai';
 
 export type RetryEvent = {
   failedIndex: number;
@@ -28,8 +28,8 @@ export class FallbackChainError extends Error {
  * responses, and timeouts. Validation, auth, and bad-request errors fail fast.
  */
 export function isRetryableModelError(error: unknown): boolean {
-  if (APICallError.isInstance(error)) {
-    const status = error.statusCode;
+  if (error instanceof ApiError) {
+    const status = error.status;
     if (status === 503 || status === 504 || status === 529) return true;
     return /overload|temporarily unavailable|timed?\s*out/i.test(error.message);
   }

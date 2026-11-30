@@ -3,9 +3,8 @@
   "version": "1.0.0",
   "main": "expo-router/entry",
   "dependencies": {
-    "@ai-sdk/google": "^4.0.129",
     "@expo/ui": "~58.0.30",
-    "ai": "^7.0.185",
+    "@google/genai": "^3.6.1",
     "dotenv": "^18.0.10",
     "expo": "~58.1.0",
     "expo-clipboard": "~58.0.4",
@@ -23,6 +22,7 @@
     "expo-symbols": "~58.0.5",
     "expo-system-ui": "~58.0.7",
     "expo-web-browser": "~58.1.0",
+    "express": "^5.3.0",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.1",
@@ -36,6 +36,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@types/express": "^5.0.6",
     "@types/node": "^26.6.11",
     "@types/react": "~19.3.0",
     "eslint": "^10.16.0",
@@ -57,5 +58,9 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
-  "private": true
+  "private": true,
+  "packageManager": "pnpm@12.23.0",
+  "engines": {
+    "node": ">=22"
+  }
 }

@@ -1,4 +1,4 @@
-import { APICallError } from 'ai';
+import { ApiError } from '@google/genai';
 import { validateRewriteInput, type RewriteInput, type FieldErrors } from '../shared/validation';
 import { rateLimiterFromEnv, type RateLimiter } from './lib/rate-limit';
 import { resolveAvailableModelChain } from './services/models';
@@ -68,6 +68,16 @@ function readUserApiKey(request: Request): string | undefined {
   const raw = request.headers.get(USER_KEY_HEADER)?.trim();
   if (!raw || raw.length > MAX_USER_KEY_LENGTH || /\s/.test(raw)) return undefined;
   return raw;
+}
+
+/** Unwraps fallback chains so BYOK key rejections are reported accurately. */
+function statusOf(error: unknown, seen = new Set<unknown>()): number | undefined {
+  if (!error || typeof error !== 'object' || seen.has(error)) return undefined;
+  seen.add(error);
+
+  if (error instanceof ApiError) return error.status;
+  if ('cause' in error) return statusOf((error as { cause?: unknown }).cause, seen);
+  return undefined;
 }
 
 function defaultGenerateRewrite(input: RewriteInput, options: RewriteOptions = {}): Promise<string> {
@@ -167,7 +177,7 @@ export async function handleRewrite(
     });
   } catch (error: unknown) {
     // Log classification only. Never log the prompt, the message, or any key.
-    const status = APICallError.isInstance(error) ? error.statusCode : undefined;
+    const status = statusOf(error);
     console.error('[unsaid] rewrite failed', {
       name: error instanceof Error ? error.name : 'UnknownError',
       status,

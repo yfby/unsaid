@@ -1,13 +1,13 @@
-import type { LanguageModel } from 'ai';
-import { createGoogleGenerativeAI, google } from '@ai-sdk/google';
-
 export const DEFAULT_MODEL = 'google:gemini-3.5-flash';
 export const DEFAULT_FALLBACK_MODELS = 'google:gemini-3.8-flash';
 
 export type ModelEntry = {
   /** Value from the environment, used only for internal attempt tracking. */
   spec: string;
-  model: LanguageModel;
+  /** Gemini model id passed to @google/genai (the `google:` prefix is stripped). */
+  modelId: string;
+  /** Server key or per-request BYOK key; never logged. */
+  apiKey?: string;
 };
 
 export class ModelConfigError extends Error {
@@ -39,10 +39,16 @@ function parseSpec(spec: string): { id: string } {
 }
 
 /** `apiKey` is an optional per-request key supplied by the user (BYOK). */
-export function createModel(spec: string, apiKey?: string): ModelEntry['model'] {
+export function createModel(
+  spec: string,
+  apiKey?: string,
+  env: NodeJS.ProcessEnv = process.env,
+): ModelEntry {
   const { id } = parseSpec(spec);
-  const provider = apiKey ? createGoogleGenerativeAI({ apiKey }) : google;
-  return provider(id);
+  const userKey = apiKey?.trim();
+  const serverKey = env.GEMINI_API_KEY?.trim() || env.GOOGLE_GENERATIVE_AI_API_KEY?.trim();
+
+  return { spec, modelId: id, apiKey: userKey || serverKey || undefined };
 }
 
 export function hasCredentialsFor(
@@ -51,7 +57,11 @@ export function hasCredentialsFor(
   apiKey?: string,
 ): boolean {
   parseSpec(spec);
-  return Boolean(apiKey?.trim() || env.GOOGLE_GENERATIVE_AI_API_KEY?.trim());
+  return Boolean(
+    apiKey?.trim() ||
+      env.GEMINI_API_KEY?.trim() ||
+      env.GOOGLE_GENERATIVE_AI_API_KEY?.trim(),
+  );
 }
 
 /** Skips models whose key is not configured; throws if none remain. */
@@ -86,5 +96,5 @@ export function resolveModelChain(
 
   const specs = [primary, ...fallbacks].filter((spec, index, all) => all.indexOf(spec) === index);
 
-  return specs.map((spec) => ({ spec, model: createModel(spec, apiKey) }));
+  return specs.map((spec) => createModel(spec, apiKey, env));
 }

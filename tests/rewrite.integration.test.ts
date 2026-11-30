@@ -1,8 +1,9 @@
-import type { LanguageModel } from 'ai';
+import { ApiError, Type } from '@google/genai';
 import { describe, expect, it, vi } from 'vitest';
 import { handleRewrite } from '../server/app';
 import { createInMemoryRateLimiter } from '../server/lib/rate-limit';
-import { generateRewrite, type GenerateObjectFn } from '../server/services/rewrite';
+import type { ModelEntry } from '../server/services/models';
+import { generateRewrite, type GenerateFn } from '../server/services/rewrite';
 
 const validBody = {
   scenario: 'decline',
@@ -21,7 +22,7 @@ function request(body: unknown = validBody): Request {
 
 describe('POST /api/rewrite (mocked model)', () => {
   it('returns only the rewritten message with a 200 response', async () => {
-    const generateObject = vi.fn<GenerateObjectFn>(async () => ({
+    const generate = vi.fn<GenerateFn>(async () => ({
       object: { message: 'Thanks for the invite! I can’t make it Friday.' },
     }));
 
@@ -29,10 +30,10 @@ describe('POST /api/rewrite (mocked model)', () => {
       generateRewrite: (input) =>
         generateRewrite(input, {
           models: [
-            { spec: 'mock-primary', model: {} as LanguageModel },
-            { spec: 'mock-fallback', model: {} as LanguageModel },
+            { spec: 'mock-primary', modelId: 'gemini-3.5-flash' } satisfies ModelEntry,
+            { spec: 'mock-fallback', modelId: 'gemini-3.8-flash' } satisfies ModelEntry,
           ],
-          generateObject,
+          generate,
           timeoutMs: 1000,
         }),
       rateLimiter: createInMemoryRateLimiter({ max: 10, windowMs: 60_000 }),
@@ -44,16 +45,17 @@ describe('POST /api/rewrite (mocked model)', () => {
       message: 'Thanks for the invite! I can’t make it Friday.',
     });
 
-    expect(generateObject).toHaveBeenCalledTimes(1);
-    const options = generateObject.mock.calls[0]?.[0];
-    expect(Object.keys(options?.schema.shape ?? {})).toEqual(['message']);
+    expect(generate).toHaveBeenCalledTimes(1);
+    const options = generate.mock.calls[0]?.[0];
+    expect(options?.schema.type).toBe(Type.OBJECT);
+    expect(Object.keys(options?.schema.properties ?? {})).toEqual(['message']);
     expect(options?.prompt).toContain('<intent>');
     expect(options?.prompt).toContain('pick up my kid');
     expect(options?.system).toContain('ONE message the person can send as-is');
   });
 
   it('forwards a custom situation to the model prompt', async () => {
-    const generateObject = vi.fn<GenerateObjectFn>(async () => ({
+    const generate = vi.fn<GenerateFn>(async () => ({
       object: { message: 'Hello, may I have two more weeks to pay?' },
     }));
 
@@ -74,8 +76,8 @@ describe('POST /api/rewrite (mocked model)', () => {
       {
         generateRewrite: (input) =>
           generateRewrite(input, {
-            models: [{ spec: 'mock-primary', model: {} as LanguageModel }],
-            generateObject,
+            models: [{ spec: 'mock-primary', modelId: 'gemini-3.5-flash' } satisfies ModelEntry],
+            generate,
             timeoutMs: 1000,
           }),
         rateLimiter: createInMemoryRateLimiter({ max: 10, windowMs: 60_000 }),
@@ -83,7 +85,7 @@ describe('POST /api/rewrite (mocked model)', () => {
     );
 
     expect(response.status).toBe(200);
-    const options = generateObject.mock.calls[0]?.[0];
+    const options = generate.mock.calls[0]?.[0];
     expect(options?.prompt).toContain(
       '<custom_situation>\nask my landlord for two more weeks to pay rent\n</custom_situation>',
     );
@@ -118,10 +120,10 @@ describe('POST /api/rewrite (mocked model)', () => {
   });
 
   it('returns friendly inline errors for invalid input without calling the model', async () => {
-    const generateObject = vi.fn<GenerateObjectFn>();
+    const generate = vi.fn<GenerateFn>();
 
     const response = await handleRewrite(request({ ...validBody, draft: '', intent: '' }), {
-      generateRewrite: (input) => generateRewrite(input, { generateObject }),
+      generateRewrite: (input) => generateRewrite(input, { generate }),
       rateLimiter: createInMemoryRateLimiter({ max: 10, windowMs: 60_000 }),
     });
 
@@ -129,7 +131,36 @@ describe('POST /api/rewrite (mocked model)', () => {
     const body = await response.json();
     expect(body.error.code).toBe('VALIDATION_ERROR');
     expect(body.error.fields.form).toBeTruthy();
-    expect(generateObject).not.toHaveBeenCalled();
+    expect(generate).not.toHaveBeenCalled();
+  });
+
+  it('shows a BYOK-specific error when a user key is rejected', async () => {
+    const generate = vi.fn<GenerateFn>(async () => {
+      throw new ApiError({ message: 'Unauthorized', status: 401 });
+    });
+
+    const response = await handleRewrite(
+      new Request('http://localhost/api/rewrite', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Device-Id': 'test-device-bad-key',
+          'X-User-Gemini-Key': 'bad-key',
+        },
+        body: JSON.stringify(validBody),
+      }),
+      {
+        generateRewrite: (input) =>
+          generateRewrite(input, {
+            models: [{ spec: 'mock-primary', modelId: 'gemini-3.5-flash' } satisfies ModelEntry],
+            generate,
+          }),
+        rateLimiter: createInMemoryRateLimiter({ max: 10, windowMs: 60_000 }),
+      },
+    );
+
+    expect(response.status).toBe(502);
+    expect((await response.json()).error.message).toContain('Gemini key was not accepted');
   });
 
   it('rate limits repeated requests from the same device', async () => {
