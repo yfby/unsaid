@@ -157,7 +157,7 @@ export default function SettingsScreen() {
           {getApiBaseUrl()}
         </ThemedText>
         <ThemedText type="small" themeColor="textSecondary">
-          Set EXPO_PUBLIC_API_BASE_URL in your .env to point the app at your proxy.
+          Leave EXPO_PUBLIC_API_BASE_URL unset for automatic resolution, or set it to override the proxy URL.
         </ThemedText>
       </Card>
 
